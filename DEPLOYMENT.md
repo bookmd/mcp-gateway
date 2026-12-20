@@ -52,6 +52,23 @@ npm install
 cd infra && npm install && cd ..
 ```
 
+## Network Access: Cloudflare Only
+
+The ALB security group accepts ports 80/443 **only from Cloudflare edge ranges**
+(`CLOUDFLARE_IPV4_CIDRS` / `CLOUDFLARE_IPV6_CIDRS` in `infra/lib/fargate-stack.ts`,
+from https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6).
+
+> **Before deploying this change**, switch the `mgw.ext.getvim.com` DNS record in
+> Cloudflare from **DNS only** (grey cloud) to **Proxied** (orange cloud), with SSL/TLS
+> mode "Full (strict)". If the record stays DNS-only, clients connect straight to the ALB,
+> are dropped by the security group, and the gateway goes dark.
+>
+> Check SSE/long-lived MCP connections still work through Cloudflare after the switch
+> (Cloudflare's proxy idle timeout is ~100s; the server keep-alive is every 10s).
+
+Calling the ALB DNS name directly will no longer work. When Cloudflare updates its IP
+lists, update the constants and redeploy.
+
 ## Deployment Methods
 
 ### Method 1: Full CDK Deployment (Recommended for Infrastructure Changes)

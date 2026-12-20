@@ -13,6 +13,36 @@ import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import { Platform } from 'aws-cdk-lib/aws-ecr-assets';
 import { Construct } from 'constructs';
 
+// Cloudflare edge IP ranges. The ALB accepts traffic from Cloudflare only, so
+// mgw.ext.getvim.com MUST be Cloudflare-proxied (orange cloud) before deploying.
+// Source: https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6 (fetched 2026-12-20).
+export const CLOUDFLARE_IPV4_CIDRS: readonly string[] = [
+  '173.245.48.0/20',
+  '103.21.244.0/22',
+  '103.22.200.0/22',
+  '103.31.4.0/22',
+  '141.101.64.0/18',
+  '108.162.192.0/18',
+  '190.93.240.0/20',
+  '188.114.96.0/20',
+  '197.234.240.0/22',
+  '198.41.128.0/17',
+  '162.158.0.0/15',
+  '104.16.0.0/13',
+  '104.24.0.0/14',
+  '172.64.0.0/13',
+  '131.0.72.0/22',
+];
+export const CLOUDFLARE_IPV6_CIDRS: readonly string[] = [
+  '2400:cb00::/32',
+  '2606:4700::/32',
+  '2803:f800::/32',
+  '2405:b500::/32',
+  '2405:8100::/32',
+  '2a06:98c0::/29',
+  '2c0f:f248::/32',
+];
+
 export class McpGatewayStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
@@ -137,6 +167,8 @@ export class McpGatewayStack extends cdk.Stack {
         protocol: elbv2.ApplicationProtocol.HTTPS,
         certificate: certificate,
         redirectHTTP: true,  // Redirect HTTP to HTTPS
+        // Do not open the ALB to 0.0.0.0/0; Cloudflare-only ingress is added below.
+        openListener: false,
 
         // Deployment configuration with circuit breaker
         circuitBreaker: { rollback: true },
@@ -193,6 +225,18 @@ export class McpGatewayStack extends cdk.Stack {
       unhealthyThresholdCount: 3,
       healthyHttpCodes: '200',
     });
+
+    // Restrict ALB ingress (80 redirect + 443) to Cloudflare edge ranges only.
+    for (const cidr of CLOUDFLARE_IPV4_CIDRS) {
+      for (const port of [80, 443]) {
+        fargateService.loadBalancer.connections.allowFrom(ec2.Peer.ipv4(cidr), ec2.Port.tcp(port), `Cloudflare ${port}`);
+      }
+    }
+    for (const cidr of CLOUDFLARE_IPV6_CIDRS) {
+      for (const port of [80, 443]) {
+        fargateService.loadBalancer.connections.allowFrom(ec2.Peer.ipv6(cidr), ec2.Port.tcp(port), `Cloudflare ${port}`);
+      }
+    }
 
     // Enable sticky sessions for OAuth flow (session stored in memory)
     fargateService.targetGroup.setAttribute('stickiness.enabled', 'true');
